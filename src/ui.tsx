@@ -1,8 +1,8 @@
 import React, { ComponentProps, ReactNode, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import * as Speech from 'expo-speech';
 import { AudioPlayer, createAudioPlayer } from 'expo-audio';
+import { isNaturalVoiceReady, playAudioUrl, stopNaturalAudio, synthesizeChineseSpeech } from './tts';
 
 export const c = {
   page: '#f8faf7', white: '#ffffff', ink: '#172d25', muted: '#5a6b62', faint: '#718178',
@@ -70,56 +70,83 @@ export function CircleButton({ name, label, onPress, color = c.green, bg = c.min
 
 let speechRequest = 0;
 let clipPlayer: AudioPlayer | undefined;
-export async function playSpeech(text: string, rate: number, onError: () => void) {
+export function stopAllSpeech() {
+  speechRequest++;
+  stopNaturalAudio();
+  clipPlayer?.pause();
+}
+
+export async function playSpeech(
+  text: string,
+  rate: number,
+  onError: (message: string) => void,
+  options?: { pitch?: number; onDone?: () => void; voiceName?: string; onLoadingChange?: (loading: boolean) => void },
+) {
   const request = ++speechRequest;
+  stopNaturalAudio();
+  clipPlayer?.pause();
+
+  if (!isNaturalVoiceReady()) {
+    onError('Chưa kết nối Google AI Studio. Hãy nhập API Key trong mục Google AI Studio để phát giọng đọc thật.');
+    return;
+  }
+
+  options?.onLoadingChange?.(true);
   try {
-    clipPlayer?.pause();
-    if (Platform.OS === 'web') {
-      if (typeof window === 'undefined' || !window.speechSynthesis) return onError();
-      const speaker = window.speechSynthesis;
-      const voices = speaker.getVoices();
-      const mandarin = voices.find(voice => /^zh[-_]CN/i.test(voice.lang))
-        ?? voices.find(voice => /^zh([-_]Hans|[-_]TW|$)/i.test(voice.lang) || /^cmn/i.test(voice.lang));
-      if (voices.length && !mandarin) return onError();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = 'zh-CN';
-      utterance.rate = rate;
-      if (mandarin) utterance.voice = mandarin;
-      utterance.onerror = event => {
-        if (request === speechRequest && event.error !== 'interrupted' && event.error !== 'canceled') onError();
-      };
-      speaker.cancel();
-      speaker.speak(utterance);
-      return;
-    }
-    await Speech.stop();
-    if (request === speechRequest) Speech.speak(text, { language: 'zh-CN', rate, onError });
-  } catch {
-    onError();
+    const url = await synthesizeChineseSpeech(text, options?.voiceName);
+    if (request !== speechRequest) return;
+    options?.onLoadingChange?.(false);
+    playAudioUrl(url, rate, {
+      onDone: () => { if (request === speechRequest) options?.onDone?.(); },
+      onError: () => {
+        if (request === speechRequest) {
+          onError('Không phát được tệp âm thanh giọng thật. Vui lòng thử bấm nghe lại.');
+        }
+      },
+    });
+  } catch (err) {
+    if (request !== speechRequest) return;
+    options?.onLoadingChange?.(false);
+    onError(err instanceof Error ? err.message : 'Hết token AI hoặc chưa tạo được giọng đọc, vui lòng thử lại sau ít phút.');
   }
 }
 
-export function Speaker({ text, rate = .9, recording }: { text: string; rate?: number; recording?: number }) {
-  const [error, setError] = useState(false);
-  return <View style={{ alignItems: 'flex-end', maxWidth: '55%' }}>
-    <CircleButton name="volume-medium-outline" label="Phát âm tiếng Trung" onPress={() => {
-      setError(false);
-      if (!recording) {
-        void playSpeech(text, rate, () => setError(true));
-        return;
-      }
-      speechRequest++;
-      if (Platform.OS === 'web') window.speechSynthesis?.cancel();
-      else void Speech.stop().catch(() => undefined);
-      try {
-        clipPlayer ??= createAudioPlayer();
-        clipPlayer.replace(recording);
-        clipPlayer.play();
-      } catch {
-        void playSpeech(text, rate, () => setError(true));
-      }
-    }} />
-    {error && <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.red, textAlign: 'right', marginTop: 4 }]}>Chưa phát được giọng Quan thoại. Kiểm tra cài đặt giọng nói trên thiết bị.</Text>}
+export function Speaker({ text, rate = .9, recording, voiceName }: { text: string; rate?: number; recording?: number; voiceName?: string }) {
+  const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(false);
+  return <View style={{ alignItems: 'flex-end', maxWidth: '65%' }}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Phát âm tiếng Trung bằng giọng thật AI"
+      disabled={loading}
+      onPress={() => {
+        setErrorMsg('');
+        if (!recording) {
+          void playSpeech(text, rate, msg => setErrorMsg(msg), {
+            voiceName,
+            onLoadingChange: setLoading,
+          });
+          return;
+        }
+        stopAllSpeech();
+        try {
+          clipPlayer ??= createAudioPlayer();
+          clipPlayer.replace(recording);
+          clipPlayer.play();
+        } catch {
+          void playSpeech(text, rate, msg => setErrorMsg(msg), {
+            voiceName,
+            onLoadingChange: setLoading,
+          });
+        }
+      }}
+      style={({ pressed }) => [styles.circleButton, { backgroundColor: c.mint, opacity: loading ? 0.65 : pressed ? 0.7 : 1 }]}
+    >
+      {loading
+        ? <ActivityIndicator size="small" color={c.green} />
+        : <Icon name="volume-medium-outline" size={19} color={c.green} />}
+    </Pressable>
+    {Boolean(errorMsg) && <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.red, textAlign: 'right', marginTop: 4 }]}>{errorMsg}</Text>}
   </View>;
 }
 

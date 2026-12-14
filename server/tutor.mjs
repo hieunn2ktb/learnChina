@@ -135,6 +135,39 @@ const server = createServer(async (request, response) => {
       return send(200, { models });
     }
 
+    if (request.method === 'POST' && pathname === '/tts') {
+      if (!GEMINI_API_KEY) return send(500, { error: 'Thiếu GEMINI_API_KEY trong tệp .env.' });
+      const raw = await readBody(request);
+      let body;
+      try { body = JSON.parse(raw.toString('utf8')); }
+      catch { return send(400, { error: 'JSON không hợp lệ.' }); }
+
+      const targetModel = (typeof body.model === 'string' && body.model.trim() ? body.model.trim() : 'gemini-2.5-flash-preview-tts').replace(/^models\//, '');
+      const url = `${GEMINI_BASE}/models/${encodeURIComponent(targetModel)}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': GEMINI_API_KEY,
+        },
+        body: JSON.stringify({
+          contents: [{ role: 'user', parts: [{ text: String(body.text || '') }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: body.speechConfig || {
+              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } },
+            },
+          },
+        }),
+        signal: AbortSignal.timeout(45000),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) return send(res.status, { error: json?.error?.message || `Gemini TTS HTTP ${res.status}` });
+      const inline = json?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data)?.inlineData;
+      if (!inline?.data) return send(502, { error: 'Gemini TTS không trả về dữ liệu âm thanh.' });
+      return send(200, { data: inline.data, mimeType: inline.mimeType || 'audio/L16;codec=pcm;rate=24000' });
+    }
+
     if (request.method === 'POST' && pathname === '/ai') {
       const raw = await readBody(request);
       let body;

@@ -1,7 +1,9 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { File } from 'expo-file-system';
 import { useCallback, useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import { Word } from './content';
+import { setSpeechRuntimeConfig } from './tts';
 
 const AI_CONFIG_KEY = 'hanzi.ai.config.v1';
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -41,6 +43,8 @@ export type AiConfig = {
   model: string;
   serverUrl: string;
   hskLevel: number;
+  naturalVoice: boolean;
+  voiceName: string;
 };
 
 const envApiKey = process.env.EXPO_PUBLIC_GEMINI_API_KEY?.trim() ?? '';
@@ -51,10 +55,28 @@ export const initialAiConfig: AiConfig = {
   model: DEFAULT_GEMINI_MODEL,
   serverUrl: envServerUrl,
   hskLevel: 1,
+  naturalVoice: true,
+  voiceName: 'Aoede',
 };
 
 export function isAiConfigured(config: AiConfig): boolean {
   return Boolean(config.apiKey.trim() || config.serverUrl.trim());
+}
+
+export function isNativeLoopbackProxy(config: AiConfig): boolean {
+  return Platform.OS !== 'web' && !config.apiKey.trim()
+    && /^https?:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?=[:/?#]|$)/i.test(config.serverUrl.trim());
+}
+
+const nativeProxyHelp = 'Trên điện thoại thật, localhost trỏ tới điện thoại. Hãy nhập khóa Gemini trên thiết bị này hoặc dùng địa chỉ IP Wi-Fi của máy tính chạy server.';
+
+async function fetchProxy(config: AiConfig, url: string, options: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (!options.signal?.aborted && isNativeLoopbackProxy(config)) throw new Error(nativeProxyHelp);
+    throw error;
+  }
 }
 
 export function useAiConfig() {
@@ -72,6 +94,8 @@ export function useAiConfig() {
           model: parsed.model || DEFAULT_GEMINI_MODEL,
           serverUrl: parsed.serverUrl ?? envServerUrl,
           hskLevel: typeof parsed.hskLevel === 'number' ? parsed.hskLevel : 1,
+          naturalVoice: parsed.naturalVoice !== false,
+          voiceName: parsed.voiceName || 'Aoede',
         });
       })
       .catch(() => undefined)
@@ -81,6 +105,16 @@ export function useAiConfig() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    setSpeechRuntimeConfig({
+      apiKey: config.apiKey,
+      serverUrl: config.serverUrl,
+      naturalVoice: config.naturalVoice,
+      voiceName: config.voiceName || 'Aoede',
+      ttsModel: 'gemini-2.5-flash-preview-tts',
+    });
+  }, [config.apiKey, config.serverUrl, config.naturalVoice, config.voiceName]);
+
   const saveConfig = useCallback(async (next: Partial<AiConfig>) => {
     setConfig(prev => {
       const merged: AiConfig = {
@@ -89,6 +123,8 @@ export function useAiConfig() {
         apiKey: (next.apiKey ?? prev.apiKey).trim(),
         model: (next.model ?? prev.model).trim() || DEFAULT_GEMINI_MODEL,
         serverUrl: (next.serverUrl ?? prev.serverUrl).trim().replace(/\/$/, ''),
+        naturalVoice: next.naturalVoice ?? prev.naturalVoice,
+        voiceName: (next.voiceName ?? prev.voiceName).trim() || 'Aoede',
       };
       void AsyncStorage.setItem(AI_CONFIG_KEY, JSON.stringify(merged)).catch(() => undefined);
       return merged;
@@ -111,6 +147,14 @@ function normalizeAudioMime(rawType?: string): string {
 }
 
 export async function audioUriToBase64(uri: string, signal?: AbortSignal): Promise<InlineAudio> {
+  if (Platform.OS !== 'web' && /^(file|content):\/\//.test(uri)) {
+    if (signal?.aborted) throw new Error('Yêu cầu đã được hủy.');
+    const file = new File(uri);
+    const data = await file.base64();
+    if (signal?.aborted) throw new Error('Yêu cầu đã được hủy.');
+    if (!data) throw new Error('Bản thu âm trống. Hãy thử thu âm lại.');
+    return { mimeType: normalizeAudioMime(file.type), data };
+  }
   const response = await fetch(uri, { signal });
   const blob = await response.blob();
   const mimeType = normalizeAudioMime(blob.type);
@@ -152,10 +196,18 @@ function formatGeminiError(status: number, detail?: string): string {
     return `Model AI hiện tại không tồn tại hoặc không khả dụng trên khóa này.${extra}`;
   }
   if (status === 429) {
-    return `Đã chạm giới hạn tốc độ / hạn mức miễn phí (Rate Limit) của Google AI Studio.${extra}`;
+    if (detail && /per[\s_]?day|daily|PerDay/i.test(detail)) {
+      return 'Hết token AI trong ngày trên Google AI Studio. Vui lòng đợi chu kỳ ngày mới hồi lại hoặc đổi API Key khác.';
+    }
+    const secMatch = detail?.match(/retry\s+in\s+(\d+(?:\.\d+)?)\s*s/i);
+    const secs = secMatch ? Math.max(15, Math.ceil(Number(secMatch[1]))) : 60;
+    const mins = Math.max(1, Math.ceil(secs / 60));
+    return secs <= 60
+      ? `Hết token AI, vui lòng đợi khoảng 1 phút nữa (${secs} giây) để hồi lại.`
+      : `Hết token AI, vui lòng đợi khoảng ${mins} phút nữa để hồi lại.`;
   }
   if (status === 503) {
-    return `Model đang quá tải tạm thời trên Google AI Studio (HTTP 503). Hãy thử lại sau vài giây hoặc chuyển sang gemini-2.5-flash-lite.${extra}`;
+    return `Model đang quá tải tạm thời trên Google AI Studio (HTTP 503). Vui lòng đợi khoảng 1 phút nữa rồi thử lại.${extra}`;
   }
   if (status === 400) {
     return `Yêu cầu gửi tới Google AI Studio không hợp lệ.${extra}`;
@@ -185,7 +237,7 @@ async function callGeminiOnce<T>({ config, system, prompt, audio, temperature, s
   const apiKey = config.apiKey.trim();
 
   if (server && !apiKey) {
-    const res = await fetch(`${server}/ai`, {
+    const res = await fetchProxy(config, `${server}/ai`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -274,7 +326,7 @@ export async function listAvailableModels(config: AiConfig, signal?: AbortSignal
   const apiKey = config.apiKey.trim();
 
   if (server && !apiKey) {
-    const res = await fetch(`${server}/models`, { signal });
+    const res = await fetchProxy(config, `${server}/models`, { signal });
     const data = await res.json().catch(() => ({})) as { models?: string[]; error?: string };
     if (!res.ok) throw new Error(data.error || formatGeminiError(res.status));
     return data.models ?? [];
@@ -370,6 +422,7 @@ export type SpeakingTurnResult = {
   pronunciationScore?: number;
   pronunciationFeedback?: string;
   exercise?: string;
+  suggestedReply?: { hanzi: string; pinyin: string; meaning: string };
   words: Word[];
 };
 
@@ -413,6 +466,7 @@ export async function runSpeakingTurn(params: {
       pronunciationScore: 85,
       pronunciationFeedback: 'Nhận xét phát âm & thanh điệu (nếu có audio, nếu chỉ gõ chữ thì để chuỗi rỗng)',
       exercise: 'Gợi ý 1 mẫu câu hoặc câu hỏi nhỏ để người học trả lời lượt tiếp theo',
+      suggestedReply: { hanzi: '我很好，谢谢！你呢？', pinyin: 'Wǒ hěn hǎo, xièxie! Nǐ ne?', meaning: 'Tôi rất khỏe, cảm ơn! Còn bạn?' },
       words: [{ hanzi: '谢谢', pinyin: 'xiè xie', meaning: 'cảm ơn' }],
     }),
   ].filter(Boolean).join('\n\n');
@@ -436,7 +490,71 @@ export async function runSpeakingTurn(params: {
     pronunciationScore: typeof res.pronunciationScore === 'number' ? Math.max(0, Math.min(100, Math.round(res.pronunciationScore))) : undefined,
     pronunciationFeedback: res.pronunciationFeedback || '',
     exercise: res.exercise || '',
+    suggestedReply: res.suggestedReply?.hanzi ? res.suggestedReply : undefined,
     words: Array.isArray(res.words) ? res.words.filter(w => w?.hanzi && w?.meaning).slice(0, 4) : [],
+  };
+}
+
+export type SessionScorecard = {
+  overallScore: number;
+  fluencyScore: number;
+  grammarScore: number;
+  vocabularyScore: number;
+  summary: string;
+  strengths: string[];
+  improvements: string[];
+  recommendedWords: Word[];
+};
+
+export async function evaluateSpeakingSession(params: {
+  config: AiConfig;
+  topic: string;
+  level: number;
+  history: Array<{ role: 'user' | 'assistant'; text: string }>;
+  signal?: AbortSignal;
+}): Promise<SessionScorecard> {
+  const transcript = params.history
+    .map(item => `${item.role === 'user' ? 'Người học' : 'Gemini Tutor'}: ${item.text}`)
+    .join('\n');
+
+  const system = 'Bạn là giám khảo chấm điểm hội thoại tiếng Trung HSK cho người Việt. Chỉ trả về JSON hợp lệ.';
+  const prompt = [
+    `Chủ đề luyện nói: "${params.topic}" (Mục tiêu: HSK ${params.level}).`,
+    `Nội dung toàn bộ cuộc trò chuyện:\n${transcript}`,
+    'Hãy chấm điểm tổng thể (0-100), độ tự nhiên/trôi chảy, ngữ pháp, từ vựng; viết nhận xét tổng quan, 2-3 điểm mạnh, 2-3 điểm cần cải thiện (kèm ví dụ sửa cụ thể), và 3-4 từ vựng hữu ích nên lưu.',
+    'Trả về JSON đúng cấu trúc:',
+    JSON.stringify({
+      overallScore: 84,
+      fluencyScore: 85,
+      grammarScore: 82,
+      vocabularyScore: 84,
+      summary: 'Tổng kết ngắn gọn bằng tiếng Việt về buổi luyện nói.',
+      strengths: ['Phản xạ chào hỏi tự nhiên', 'Dùng đúng trật tự câu cơ bản'],
+      improvements: ['Có thể mở rộng câu trả lời dài hơn thay vì chỉ nói 1-2 từ'],
+      recommendedWords: [{ hanzi: '周末', pinyin: 'zhōu mò', meaning: 'cuối tuần' }],
+    }),
+  ].join('\n\n');
+
+  const res = await callGeminiJson<SessionScorecard>({
+    config: params.config,
+    system,
+    prompt,
+    temperature: 0.35,
+    signal: params.signal,
+  });
+
+  const clamp = (n: unknown, fallback = 75) =>
+    typeof n === 'number' ? Math.max(0, Math.min(100, Math.round(n))) : fallback;
+
+  return {
+    overallScore: clamp(res.overallScore),
+    fluencyScore: clamp(res.fluencyScore),
+    grammarScore: clamp(res.grammarScore),
+    vocabularyScore: clamp(res.vocabularyScore),
+    summary: res.summary || 'Bạn đã có một buổi luyện nói tốt!',
+    strengths: Array.isArray(res.strengths) ? res.strengths.filter(Boolean).slice(0, 4) : [],
+    improvements: Array.isArray(res.improvements) ? res.improvements.filter(Boolean).slice(0, 4) : [],
+    recommendedWords: Array.isArray(res.recommendedWords) ? res.recommendedWords.filter(w => w?.hanzi && w?.meaning).slice(0, 5) : [],
   };
 }
 
@@ -494,14 +612,25 @@ export async function evaluatePronunciation(params: {
 
 export type ListeningLine = { speaker: string; hanzi: string; pinyin: string; meaning: string };
 export type QuizQuestion = { question: string; options: string[]; answerIndex: number; explanation: string };
+export type ListeningBlank = {
+  sentenceWithBlank: string;
+  fullHanzi: string;
+  fullPinyin: string;
+  meaning: string;
+  answer: string;
+  options: string[];
+};
 
 export type AiListeningLesson = {
+  id?: string;
   title: string;
+  context: string;
   level: number;
   topic: string;
   lines: ListeningLine[];
   dictationSentence: { hanzi: string; pinyin: string; meaning: string };
   questions: QuizQuestion[];
+  blanks: ListeningBlank[];
   words: Word[];
 };
 
@@ -514,18 +643,27 @@ export async function generateListeningLesson(params: {
   const system = 'Bạn là giáo viên tiếng Trung biên soạn bài luyện nghe chuẩn HSK cho người Việt. Chỉ trả về JSON hợp lệ.';
   const prompt = [
     `Hãy tạo 1 bài luyện nghe tiếng Trung trình độ HSK ${params.level} về chủ đề "${params.topic}".`,
-    'Yêu cầu: Hội thoại tự nhiên gồm 4-5 câu giữa A và B, 3 câu hỏi trắc nghiệm nghe hiểu (mỗi câu 4 đáp án bằng tiếng Việt, chỉ 1 đáp án đúng), 1 câu trích ra để luyện nghe chép chính tả, và 4 từ vựng trọng tâm.',
+    'Yêu cầu chi tiết:',
+    '- title: tiêu đề ngắn bằng tiếng Việt.',
+    '- context: 1 câu tiếng Việt mô tả bối cảnh cuộc hội thoại giữa 2 nhân vật (ví dụ: Tiểu Minh và Tiểu Lan).',
+    '- lines: đoạn chat/hội thoại tự nhiên gồm 6 đến 7 câu qua lại giữa 2 người (speaker đặt tên như "小明" và "小红"), mỗi câu có hanzi, pinyin chuẩn dấu thanh và meaning tiếng Việt.',
+    '- questions: 3 câu hỏi trắc nghiệm nghe hiểu bám sát nội dung đoạn hội thoại, mỗi câu có 4 đáp án bằng tiếng Việt (KHÔNG ghi sẵn chữ A./B./C./D. ở đầu đáp án), answerIndex (0-3) và explanation tiếng Việt.',
+    '- blanks: 3 bài tập nghe điền từ lấy trực tiếp từ các câu trong hội thoại (thay 1 từ quan trọng bằng "____"), kèm fullHanzi, fullPinyin, meaning, answer (từ chữ Hán bị khuyết) và 4 options chữ Hán (trong đó có answer).',
+    '- dictationSentence: 1 câu hay nhất trong hội thoại để luyện chép chính tả.',
+    '- words: 4-5 từ vựng trọng tâm.',
     'Trả về JSON đúng cấu trúc:',
     JSON.stringify({
-      title: 'Tiêu đề ngắn tiếng Việt',
+      title: 'Kế hoạch cuối tuần',
+      context: 'Tiểu Minh và Tiểu Hồng đang trò chuyện về kế hoạch đi chơi cuối tuần.',
       level: params.level,
       topic: params.topic,
-      lines: [{ speaker: 'A', hanzi: '你好！', pinyin: 'Nǐ hǎo!', meaning: 'Xin chào!' }],
-      dictationSentence: { hanzi: '我想喝一杯热茶。', pinyin: 'Wǒ xiǎng hē yì bēi rè chá.', meaning: 'Tôi muốn uống một cốc trà nóng.' },
-      questions: [{ question: 'Câu hỏi nghe hiểu?', options: ['A', 'B', 'C', 'D'], answerIndex: 0, explanation: 'Giải thích ngắn bằng tiếng Việt.' }],
-      words: [{ hanzi: '热茶', pinyin: 'rè chá', meaning: 'trà nóng' }],
+      lines: [{ speaker: '小明', hanzi: '周末你有什么打算？', pinyin: 'Zhōumò nǐ yǒu shénme dǎsuàn?', meaning: 'Cuối tuần bạn có dự định gì?' }],
+      dictationSentence: { hanzi: '我想去一家新开的咖啡馆。', pinyin: 'Wǒ xiǎng qù yì jiā xīn kāi de kāfēiguǎn.', meaning: 'Tôi muốn đến một quán cà phê mới mở.' },
+      questions: [{ question: 'Tiểu Hồng rủ Tiểu Minh đi đâu?', options: ['Ở nhà nghỉ ngơi', 'Đi quán cà phê mới', 'Đi xem phim', 'Đi siêu thị'], answerIndex: 1, explanation: 'Trong hội thoại Tiểu Hồng nói muốn đi quán cà phê mới.' }],
+      blanks: [{ sentenceWithBlank: '周末你有什么 ____ ？', fullHanzi: '周末你有什么打算？', fullPinyin: 'Zhōumò nǐ yǒu shénme dǎsuàn?', meaning: 'Cuối tuần bạn có dự định gì?', answer: '打算', options: ['打算', '天气', '地方', '工作'] }],
+      words: [{ hanzi: '打算', pinyin: 'dǎ suàn', meaning: 'dự định' }],
     }),
-  ].join('\n\n');
+  ].join('\n');
 
   const res = await callGeminiJson<AiListeningLesson>({
     config: params.config,
@@ -535,15 +673,31 @@ export async function generateListeningLesson(params: {
     signal: params.signal,
   });
 
+  const lines = Array.isArray(res.lines) ? res.lines.filter(l => l?.hanzi) : [];
+  const cleanOpt = (s: string) => s.replace(/^[A-D]\s*[.):-]\s*/i, '').trim();
+
   return {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     title: res.title || `Bài nghe ${params.topic}`,
+    context: res.context || `Đoạn hội thoại tiếng Trung trình độ HSK ${params.level} về chủ đề ${params.topic}.`,
     level: params.level,
     topic: params.topic,
-    lines: Array.isArray(res.lines) ? res.lines.filter(l => l?.hanzi) : [],
+    lines,
     dictationSentence: res.dictationSentence?.hanzi
       ? res.dictationSentence
-      : (res.lines?.[0] ?? { hanzi: '你好！', pinyin: 'Nǐ hǎo!', meaning: 'Xin chào!' }),
-    questions: Array.isArray(res.questions) ? res.questions.filter(q => q?.question && Array.isArray(q.options)) : [],
+      : (lines[0] ?? { hanzi: '你好！', pinyin: 'Nǐ hǎo!', meaning: 'Xin chào!' }),
+    questions: Array.isArray(res.questions)
+      ? res.questions
+        .filter(q => q?.question && Array.isArray(q.options) && q.options.length >= 2)
+        .map(q => ({
+          ...q,
+          options: q.options.map(cleanOpt),
+          answerIndex: typeof q.answerIndex === 'number' ? Math.max(0, Math.min(q.options.length - 1, q.answerIndex)) : 0,
+        }))
+      : [],
+    blanks: Array.isArray(res.blanks)
+      ? res.blanks.filter(b => b?.sentenceWithBlank && b?.fullHanzi && b?.answer && Array.isArray(b.options))
+      : [],
     words: Array.isArray(res.words) ? res.words.filter(w => w?.hanzi && w?.meaning).slice(0, 6) : [],
   };
 }

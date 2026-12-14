@@ -52,11 +52,13 @@ Bản web tĩnh được xuất vào thư mục `dist/`.
 2. Mở app, vào mục **Google AI Studio** trên thanh điều hướng.
 3. Dán API Key, chọn model (mặc định `gemini-2.5-flash` hoặc bấm **Tải model khả dụng từ tài khoản**), rồi bấm **Kiểm tra kết nối AI**.
 
+Trên điện thoại, mở tab **Nói AI** rồi bấm **Kết nối Gemini**. Nhập khóa ngay trong app vì cấu hình lưu trên web và trong Expo Go là hai bản riêng. Sau khi kiểm tra kết nối thành công, bấm **Mở Luyện Nói AI Gemini** rồi cấp quyền micro khi được hỏi.
+
 ### Cách 2: Chạy server proxy cục bộ (giữ API Key ở tệp `.env`)
 
 1. Chép `.env.example` thành `.env` và điền khóa API vào `GEMINI_API_KEY`.
 2. Chạy `npm run tutor` ở một terminal riêng (mặc định tại `http://localhost:8787`).
-3. Khởi động lại Expo (`npm run web` hoặc `npm start`). Trên điện thoại, đặt `EXPO_PUBLIC_TUTOR_URL` thành địa chỉ IP LAN của máy chạy server và `TUTOR_HOST=0.0.0.0`.
+3. Với điện thoại, đặt `TUTOR_HOST=0.0.0.0` trước khi chạy server. Trong **Google AI Studio** của app, điền URL theo IP Wi-Fi của máy tính, ví dụ `http://192.168.1.10:8787`. Kết nối hai thiết bị vào cùng mạng.
 
 ## Nguồn dữ liệu
 

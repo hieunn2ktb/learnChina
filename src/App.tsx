@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, StatusBar, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { useAiConfig } from './ai';
 import { AiSettings } from './AiSettings';
@@ -7,7 +8,8 @@ import { Chat } from './Chat';
 import { Lesson } from './content';
 import { Brand, Dashboard, nav, Page } from './Dashboard';
 import { LessonView } from './LessonView';
-import { Listening, Pinyin, ReviewPage, Statistics } from './Practice';
+import { Listening } from './Listening';
+import { Pinyin, ReviewPage, Statistics } from './Practice';
 import { activity, addWord, finishLesson, gradeWord, streak, useProgress } from './progress';
 import { Reading } from './Reading';
 import { c, Icon, ui } from './ui';
@@ -27,7 +29,7 @@ function AppContent() {
   const [dashboardKey, setDashboardKey] = useState(0);
   const { progress, ready, error, update } = useProgress();
   const { config: aiConfig, saveConfig: saveAiConfig, configured: aiConfigured } = useAiConfig();
-  const main = useRef<ScrollView>(null);
+  const main = useRef<ScrollViewInstance>(null);
   const [level, setLevel] = useState(1);
   const scrollTop = () => main.current?.scrollTo({ y: 0, animated: false });
   const go = (destination: Page) => {
@@ -103,7 +105,7 @@ function AppContent() {
             {page === 'read' && <Reading config={aiConfig} configured={aiConfigured} saved={progress.reviews} save={saveWord} onPractice={practice} openSettings={() => go('ai')} />}
             {page === 'write' && <Writing config={aiConfig} configured={aiConfigured} saved={progress.reviews} save={saveWord} onPractice={practice} openSettings={() => go('ai')} />}
             {page === 'review' && <ReviewPage progress={progress} grade={(hanzi, remembered) => update(value => gradeWord(value, hanzi, remembered))} go={() => go('learn')} />}
-            {page === 'ai' && <AiSettings config={aiConfig} configured={aiConfigured} saveConfig={saveAiConfig} />}
+            {page === 'ai' && <AiSettings config={aiConfig} configured={aiConfigured} saveConfig={saveAiConfig} onStartSpeaking={() => go('chat')} />}
             {page === 'stats' && <Statistics progress={progress} go={go} />}
           </>}
         </View>

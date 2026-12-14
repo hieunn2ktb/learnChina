@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
-import { AiConfig, DEFAULT_GEMINI_MODEL, listAvailableModels, PRESET_MODELS, testAiConnection } from './ai';
+import { Platform, Text, TextInput, View } from 'react-native';
+import { AiConfig, DEFAULT_GEMINI_MODEL, isNativeLoopbackProxy, listAvailableModels, PRESET_MODELS, testAiConnection } from './ai';
+import { GEMINI_VOICES, playAudioUrl, setSpeechRuntimeConfig, synthesizeChineseSpeech } from './tts';
 import { Button, c, Chip, Heading, Icon, Notice, Tile, ui } from './ui';
 
 export function AiSetupBanner({ configured, openSettings }: { configured: boolean; openSettings: () => void }) {
@@ -17,15 +18,20 @@ export function AiSetupBanner({ configured, openSettings }: { configured: boolea
   </Notice>;
 }
 
-export function AiSettings({ config, configured, saveConfig }: {
+export function AiSettings({ config, configured, saveConfig, onStartSpeaking }: {
   config: AiConfig;
   configured: boolean;
   saveConfig: (next: Partial<AiConfig>) => Promise<void>;
+  onStartSpeaking?: () => void;
 }) {
   const [apiKey, setApiKey] = useState(config.apiKey);
   const [model, setModel] = useState(config.model);
   const [serverUrl, setServerUrl] = useState(config.serverUrl);
   const [hskLevel, setHskLevel] = useState(config.hskLevel);
+  const [naturalVoice, setNaturalVoice] = useState(config.naturalVoice);
+  const [voiceName, setVoiceName] = useState(config.voiceName || 'Aoede');
+  const [voicePreviewBusy, setVoicePreviewBusy] = useState(false);
+  const [voicePreviewError, setVoicePreviewError] = useState('');
   const [showKey, setShowKey] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
   const [testing, setTesting] = useState(false);
@@ -39,13 +45,38 @@ export function AiSettings({ config, configured, saveConfig }: {
     setModel(config.model);
     setServerUrl(config.serverUrl);
     setHskLevel(config.hskLevel);
-  }, [config.apiKey, config.model, config.serverUrl, config.hskLevel]);
+    setNaturalVoice(config.naturalVoice);
+    setVoiceName(config.voiceName || 'Aoede');
+  }, [config.apiKey, config.model, config.serverUrl, config.hskLevel, config.naturalVoice, config.voiceName]);
 
   const draftConfig: AiConfig = {
     apiKey: apiKey.trim(),
     model: model.trim() || DEFAULT_GEMINI_MODEL,
     serverUrl: serverUrl.trim().replace(/\/$/, ''),
     hskLevel,
+    naturalVoice,
+    voiceName,
+  };
+
+  const handlePreviewVoice = async () => {
+    setVoicePreviewBusy(true);
+    setVoicePreviewError('');
+    try {
+      await saveConfig(draftConfig);
+      setSpeechRuntimeConfig({
+        apiKey: draftConfig.apiKey,
+        serverUrl: draftConfig.serverUrl,
+        naturalVoice: true,
+        voiceName: draftConfig.voiceName,
+        ttsModel: 'gemini-2.5-flash-preview-tts',
+      });
+      const url = await synthesizeChineseSpeech('你好！今天天气真不错，我们一起练习中文吧！', draftConfig.voiceName);
+      playAudioUrl(url, 1);
+    } catch (err) {
+      setVoicePreviewError(err instanceof Error ? err.message : 'Chưa phát thử được giọng đọc AI.');
+    } finally {
+      setVoicePreviewBusy(false);
+    }
   };
 
   const handleSave = async () => {
@@ -104,12 +135,12 @@ export function AiSettings({ config, configured, saveConfig }: {
         <Icon name={configured ? 'checkmark-circle' : 'information-circle'} color={configured ? c.green : c.orange} size={20} />
         <Text style={[ui.text, { fontWeight: '700', flex: 1 }]}>
           {configured
-            ? `Đã sẵn sàng · Đang dùng ${config.apiKey ? 'Google AI Studio trực tiếp' : 'Server Proxy'} (${config.model})`
+            ? `Đã cấu hình · ${config.apiKey ? 'Google AI Studio trực tiếp' : 'Server Proxy'} (${config.model})`
             : 'Chưa cấu hình AI · Bạn cần nhập API Key từ Google AI Studio hoặc URL server proxy.'}
         </Text>
       </View>
       <Text style={ui.small}>
-        Lấy API Key miễn phí tại Google AI Studio (aistudio.google.com/apikey). Khóa chỉ lưu cục bộ trong thiết bị của bạn và không bao giờ hiển thị ra log.
+        Cấu hình được lưu riêng trên trình duyệt và trên điện thoại. Nếu đã nhập khóa trên web, hãy nhập lại ngay trong app trên điện thoại.
       </Text>
     </Notice>
 
@@ -189,7 +220,36 @@ export function AiSettings({ config, configured, saveConfig }: {
     </View>
 
     <View style={[ui.card, { gap: 13 }]}>
-      <Text style={ui.h3}>3. Trình độ HSK mặc định cho bài tập AI</Text>
+      <Text style={ui.h3}>3. Giọng đọc thật AI có nhấn nhá (Toàn bộ ứng dụng)</Text>
+      <Text style={ui.small}>
+        Toàn bộ ứng dụng chỉ dùng giọng neural tự nhiên có ngữ điệu & cảm xúc từ Google AI Studio (tự động dùng 2 giọng Nam–Nữ trong Luyện Nghe AI). Khi hết token, app sẽ báo thời gian chờ hồi lại và không dùng giọng máy Google.
+      </Text>
+      <Text style={ui.small}>Chọn giọng đọc chính:</Text>
+      <View style={ui.wrap}>
+        {GEMINI_VOICES.map(item => (
+          <Chip
+            key={item.id}
+            label={item.label}
+            compact
+            active={voiceName === item.id}
+            onPress={() => { setVoiceName(item.id); setVoicePreviewError(''); }}
+          />
+        ))}
+      </View>
+      <View style={ui.wrap}>
+        <Button
+          title={voicePreviewBusy ? 'Đang tạo giọng thử…' : `Nghe thử giọng ${voiceName}`}
+          icon="volume-high-outline"
+          variant="secondary"
+          disabled={voicePreviewBusy || (!apiKey.trim() && !serverUrl.trim())}
+          onPress={() => void handlePreviewVoice()}
+        />
+      </View>
+      {Boolean(voicePreviewError) && <Text style={[ui.small, { color: c.red }]}>{voicePreviewError}</Text>}
+    </View>
+
+    <View style={[ui.card, { gap: 13 }]}>
+      <Text style={ui.h3}>4. Trình độ HSK mặc định cho bài tập AI</Text>
       <View style={ui.wrap}>
         {[1, 2, 3, 4, 5, 6].map(lv => (
           <Chip key={lv} label={`HSK ${lv}`} active={hskLevel === lv} onPress={() => setHskLevel(lv)} />
@@ -198,20 +258,25 @@ export function AiSettings({ config, configured, saveConfig }: {
     </View>
 
     <View style={[ui.card, { gap: 12 }]}>
-      <Text style={ui.h3}>4. Server Proxy cục bộ (Tùy chọn bảo mật khóa ở .env)</Text>
+      <Text style={ui.h3}>5. Server Proxy cục bộ (Tùy chọn bảo mật khóa ở .env)</Text>
       <Text style={ui.small}>
-        Nếu bạn đặt `GEMINI_API_KEY` trong tệp `.env` và chạy `npm run tutor`, hãy để trống API Key ở mục 1 và điền URL server (mặc định `http://localhost:8787`).
+        Nếu dùng `npm run tutor`, hãy để trống API Key ở mục 1 và điền URL server. Trên điện thoại thật, dùng IP Wi-Fi của máy tính chạy server.
       </Text>
       <TextInput
         accessibilityLabel="URL server proxy"
         style={ui.input}
-        placeholder="http://localhost:8787"
+        placeholder={Platform.OS === 'web' ? 'http://localhost:8787' : 'http://192.168.1.10:8787'}
         placeholderTextColor={c.faint}
         value={serverUrl}
         onChangeText={setServerUrl}
         autoCapitalize="none"
         autoCorrect={false}
       />
+      {isNativeLoopbackProxy(draftConfig) && (
+        <Text accessibilityLiveRegion="polite" style={[ui.small, { color: c.red }]}>
+          Trên điện thoại thật, localhost trỏ tới điện thoại. Hãy dùng IP Wi-Fi của máy tính chạy server hoặc nhập khóa Gemini ở mục 1.
+        </Text>
+      )}
     </View>
 
     <View style={ui.wrap}>
@@ -223,6 +288,14 @@ export function AiSettings({ config, configured, saveConfig }: {
         disabled={testing || (!apiKey.trim() && !serverUrl.trim())}
         onPress={() => void handleTest()}
       />
+      {onStartSpeaking && (
+        <Button
+          title="Mở Luyện Nói AI Gemini"
+          icon="chatbubbles-outline"
+          variant="secondary"
+          onPress={onStartSpeaking}
+        />
+      )}
     </View>
 
     {Boolean(savedNotice) && <Text accessibilityLiveRegion="polite" style={[ui.body, { color: c.green }]}>{savedNotice}</Text>}

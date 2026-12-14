@@ -11,8 +11,8 @@ export const nav: { id: Page; label: string; short: string; icon: IconName }[] =
   { id: 'learn', label: 'Lộ trình học', short: 'Học', icon: 'book-outline' },
   { id: 'pinyin', label: 'Pinyin & thanh điệu', short: 'Pinyin', icon: 'musical-notes-outline' },
   { id: 'review', label: 'Ôn tập flashcard', short: 'Ôn tập', icon: 'albums-outline' },
-  { id: 'listen', label: 'Luyện nghe', short: 'Nghe', icon: 'headset-outline' },
-  { id: 'chat', label: 'Luyện nói & Hội thoại', short: 'Nói', icon: 'chatbubbles-outline' },
+  { id: 'listen', label: 'Luyện nghe AI', short: 'Nghe AI', icon: 'headset-outline' },
+  { id: 'chat', label: 'Luyện nói AI Gemini', short: 'Nói AI', icon: 'chatbubbles-outline' },
   { id: 'read', label: 'Luyện đọc hiểu', short: 'Đọc', icon: 'reader-outline' },
   { id: 'write', label: 'Luyện viết', short: 'Viết', icon: 'brush-outline' },
   { id: 'ai', label: 'Google AI Studio', short: 'AI', icon: 'sparkles-outline' },
@@ -115,12 +115,16 @@ export function Dashboard({ progress, wide, go, onLesson, level, setLevel, aiCon
         <View style={styles.heroBadge}><Icon name="sparkles" size={12} color="#c4f4cf" /><Text style={styles.heroBadgeText}>HÀNH TRÌNH TIẾNG TRUNG</Text></View>
         <Text accessibilityRole="header" style={[styles.heroTitle, { fontSize: wide ? 42 : 31, lineHeight: wide ? 48 : 36 }]}>你好, xin chào!</Text>
         <Text style={[styles.heroSubtitle, { maxWidth: wide ? 400 : 210 }]}>Sẵn sàng học tiếng Trung hôm nay chưa?</Text>
-        <Button title={heroLabel} icon="play" onPress={() => {
-          if (startWithPinyin) go('pinyin');
-          else if (nextLesson) onLesson(nextLesson);
-          else go('review');
-        }}
-          style={{ marginTop: 8, backgroundColor: '#f3fff3' }} variant="secondary" />
+        <View style={[ui.wrap, { marginTop: 8 }]}>
+          <Button title={heroLabel} icon="play" onPress={() => {
+            if (startWithPinyin) go('pinyin');
+            else if (nextLesson) onLesson(nextLesson);
+            else go('review');
+          }}
+            style={{ backgroundColor: '#f3fff3' }} variant="secondary" />
+          <Button title="Nói chuyện với AI" icon="mic-outline" onPress={() => go('chat')}
+            style={{ backgroundColor: '#ffffff24' }} variant="primary" />
+        </View>
       </View>
     </View>
     <View style={{ flexDirection: wide ? 'row' : 'column', alignItems: 'stretch', gap: 22 }}>
