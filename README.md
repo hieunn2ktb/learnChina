@@ -4,14 +4,22 @@
 
 ## Chạy app
 
-Cài Node.js 22 LTS, rồi chạy trong thư mục dự án.
+Cài Node.js 22 LTS (từ 22.13), rồi chạy trong thư mục dự án.
 
 ```bash
 npm ci
 npm run web
 ```
 
-Mở http://localhost:8081. Để chạy trên điện thoại, dùng `npm start` rồi quét mã QR bằng ứng dụng Expo Go tương thích với Expo SDK 56. `npm run ios` và `npm run android` mở app trên máy mô phỏng đã được cài đặt.
+Để dùng bản web, mở địa chỉ HTTP mà Expo in trong terminal, thường là http://localhost:8081.
+
+Để thử app trên điện thoại, cài **Expo Go cho SDK 58** và kết nối điện thoại, máy tính vào cùng mạng Wi-Fi. Dừng phiên Expo cũ bằng `Ctrl+C`, rồi chạy:
+
+```bash
+npm start -- --go --lan --clear
+```
+
+Quét mã QR mới bằng Expo Go trên Android hoặc Camera trên iOS. Nếu Expo yêu cầu đăng nhập, dùng cùng tài khoản trong Expo Go và trong terminal (qua `npx expo login`). `npm run ios` và `npm run android` mở app trên máy mô phỏng đã được cài đặt.
 
 ```bash
 npm run typecheck
@@ -29,15 +37,26 @@ Bản web tĩnh được xuất vào thư mục `dist/`.
 - Ba tình huống hội thoại mẫu hoạt động khi chưa cấu hình gia sư AI.
 - Bài thanh điệu có bản thu của người bản xứ. Các phần đọc câu và từ vựng dùng giọng Quan thoại tổng hợp của thiết bị hoặc trình duyệt. Cài giọng tiếng Trung giản thể trong phần trợ năng hoặc giọng nói nếu thiết bị thiếu giọng phù hợp. Quyền micro được yêu cầu khi bạn bắt đầu thu âm. Trình duyệt cần chạy ở localhost hoặc trên HTTPS để bật micro.
 
-## Bật gia sư AI tùy chọn
+## Bật gia sư AI với Google AI Studio (4 kỹ năng: Nghe · Nói · Đọc · Viết)
 
-1. Chép `.env.example` thành `.env` và đặt khóa API vào `OPENAI_API_KEY`. Khóa chỉ dùng trong server. Tài khoản OpenAI API cần có quyền sử dụng các model đã cấu hình.
-2. Chạy `npm run tutor` ở một terminal riêng.
-3. Khởi động lại Expo. Trong **Luyện hội thoại**, chọn **Gia sư AI**.
+Ứng dụng sử dụng **Google AI Studio (Gemini API)** cho cả 4 kỹ năng:
 
-Trên điện thoại, cấu hình `EXPO_PUBLIC_TUTOR_URL` bằng địa chỉ server mà điện thoại truy cập được. Nếu thử server trên mạng LAN tin cậy, đặt `TUTOR_HOST=0.0.0.0` và dùng địa chỉ IP của máy chạy server. Với web, `TUTOR_WEB_ORIGIN` phải khớp chính xác địa chỉ đang mở trong trình duyệt. Server đi kèm dành cho môi trường phát triển cá nhân.
+- **Luyện nói & Hội thoại:** Nhập vai hội thoại bằng văn bản hoặc thu âm giọng nói trực tiếp để Gemini chấm điểm phát âm, thanh điệu, sửa ngữ pháp và gợi ý từ mới.
+- **Luyện nghe:** Tạo bài nghe hội thoại theo HSK 1–6, trắc nghiệm nghe hiểu, nghe chép chính tả AI chấm điểm và chấm phát âm Shadowing.
+- **Luyện đọc hiểu:** Tạo bài đọc theo trình độ HSK & chủ đề, bật/tắt Pinyin & dịch Việt, chạm câu để AI phân tích ngữ pháp, đọc thành tiếng chấm phát âm và câu hỏi đọc hiểu.
+- **Luyện viết:** Tập viết theo nét, ra đề đặt câu / viết đoạn văn / dịch Việt → Trung để AI chấm sửa chi tiết, và chiết tự chữ Hán + mẹo nhớ.
 
-Gia sư phản hồi bằng tiếng Trung, dịch sang tiếng Việt, góp ý ngữ pháp và cách dùng từ, gợi ý bài tập dựa trên lượt nói gần nhất và đưa từ mới vào bộ thẻ khi người học lưu. Bản thu được chuyển thành văn bản khi người học nhấn **Gửi bản thu**. Gợi ý phát âm dựa trên từ được nhận dạng và pinyin mẫu. Việc chấm thanh điệu trên tín hiệu giọng nói cần một bộ đánh giá phát âm chuyên dụng.
+### Cách 1: Nhập trực tiếp API Key trong app (nhanh nhất cho học cá nhân)
+
+1. Lấy API Key miễn phí tại [Google AI Studio](https://aistudio.google.com/apikey).
+2. Mở app, vào mục **Google AI Studio** trên thanh điều hướng.
+3. Dán API Key, chọn model (mặc định `gemini-2.5-flash` hoặc bấm **Tải model khả dụng từ tài khoản**), rồi bấm **Kiểm tra kết nối AI**.
+
+### Cách 2: Chạy server proxy cục bộ (giữ API Key ở tệp `.env`)
+
+1. Chép `.env.example` thành `.env` và điền khóa API vào `GEMINI_API_KEY`.
+2. Chạy `npm run tutor` ở một terminal riêng (mặc định tại `http://localhost:8787`).
+3. Khởi động lại Expo (`npm run web` hoặc `npm start`). Trên điện thoại, đặt `EXPO_PUBLIC_TUTOR_URL` thành địa chỉ IP LAN của máy chạy server và `TUTOR_HOST=0.0.0.0`.
 
 ## Nguồn dữ liệu
 

@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "Hanzi",
+    "slug": "hanzi-viet",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.hanziviet.app"
+    },
+    "android": {
+      "package": "com.hanziviet.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "name": "Hanzi · Học tiếng Trung",
+      "favicon": "./assets/panda.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Cho phép Hanzi thu âm khi bạn luyện nói tiếng Trung."
+        }
+      ]
+    ]
+  }
+}

@@ -1,0 +1,19 @@
+Hanzi · Nguồn bản thu Pinyin
+
+The Shtooka Project, Wei Gao và Vion Nicolas
+Giấy phép Creative Commons Attribution 2.0 France
+https://creativecommons.org/licenses/by/2.0/fr/
+- mā: trích âm tiết đầu của “Zh-māma.ogg”, cắt và làm mờ hai đầu đoạn WAV.
+  https://commons.wikimedia.org/wiki/File:Zh-m%C4%81ma.ogg
+- mǎ: bản MP3 chuyển mã của Wikimedia Commons.
+  https://commons.wikimedia.org/wiki/File:Zh-m%C7%8E.ogg
+- ma: bản MP3 chuyển mã của Wikimedia Commons.
+  https://commons.wikimedia.org/wiki/File:Zh-ma.ogg
+
+The Shtooka Project, Yue Tan
+Giấy phép Creative Commons Attribution-ShareAlike 3.0 United States
+https://creativecommons.org/licenses/by-sa/3.0/us/
+- má: bản MP3 chuyển mã của Wikimedia Commons.
+  https://commons.wikimedia.org/wiki/File:Zh-m%C3%A1.ogg
+- mà: bản MP3 chuyển mã của Wikimedia Commons.
+  https://commons.wikimedia.org/wiki/File:Zh-m%C3%A0.ogg
